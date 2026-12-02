@@ -19,21 +19,7 @@ export async function fetchRevenue() {
     console.log('Fetching revenue data...');
     await new Promise((resolve) => setTimeout(resolve, 3000));
 
-    const data = await sql<Revenue[]>`
-      SELECT
-        TO_CHAR(months.month, 'Mon') AS month,
-        COALESCE(ROUND(SUM(invoices.amount)::numeric / 100), 0)::int AS revenue
-      FROM GENERATE_SERIES(
-        DATE_TRUNC('month', CURRENT_DATE) - INTERVAL '11 months',
-        DATE_TRUNC('month', CURRENT_DATE),
-        INTERVAL '1 month'
-      ) AS months(month)
-      LEFT JOIN invoices
-        ON DATE_TRUNC('month', invoices.date) = months.month
-        AND invoices.status = 'paid'
-      GROUP BY months.month
-      ORDER BY months.month
-    `;
+    const data = await sql<Revenue[]>`SELECT * FROM revenue`;
 
     console.log('Data fetch completed after 3 seconds.');
 
