@@ -6,6 +6,7 @@ import { redirect } from 'next/navigation';
 import postgres from 'postgres';
 import { signIn } from '@/auth';
 import { AuthError } from 'next-auth';
+
  
 const sql = postgres(process.env.POSTGRES_URL!, { ssl: 'require' });
  
@@ -41,8 +42,9 @@ export async function createInvoice(prevState: State, formData: FormData) {
     customerId: formData.get('customerId'),
     amount: formData.get('amount'),
     status: formData.get('status'),
+    
   });
- 
+  
   // If form validation fails, return errors early. Otherwise, continue.
   if (!validatedFields.success) {
     return {
@@ -71,6 +73,7 @@ export async function createInvoice(prevState: State, formData: FormData) {
  
   // Revalidate the cache for the invoices page and redirect the user.
   revalidatePath('/dashboard/invoices');
+  revalidatePath('/dashboard/(OverView)', 'page');
   redirect('/dashboard/invoices');
 }
 export async function updateInvoice(
@@ -104,12 +107,14 @@ export async function updateInvoice(
   }
  
   revalidatePath('/dashboard/invoices');
+  revalidatePath('/dashboard/(OverView)', 'page');
   redirect('/dashboard/invoices');
 }
 
 export async function deleteInvoice(id: string) {
   await sql`DELETE FROM invoices WHERE id = ${id}`;
   revalidatePath('/dashboard/invoices');
+  revalidatePath('/dashboard/(OverView)', 'page');
 }
 
 export async function authenticate(
