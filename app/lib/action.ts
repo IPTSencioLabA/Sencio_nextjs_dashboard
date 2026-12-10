@@ -6,6 +6,7 @@ import { redirect } from 'next/navigation';
 import postgres from 'postgres';
 import { signIn } from '@/auth';
 import { AuthError } from 'next-auth';
+import { customerAvatars } from './customer-avatars';
 
  
 const sql = postgres(process.env.POSTGRES_URL!, { ssl: 'require' });
@@ -26,6 +27,26 @@ const FormSchema = z.object({
  
 const CreateInvoice = FormSchema.omit({ id: true, date: true });
 const UpdateInvoice = FormSchema.omit({ id: true, date: true });
+
+const CustomerSchema = z.object({
+  name: z.string().trim().min(1, { message: 'Please enter a customer name.' }).max(255),
+  email: z.string().trim().email({ message: 'Please enter a valid email address.' }).max(255),
+  imageUrl: z.string().refine(
+    (value) => customerAvatars.some((avatar) => avatar.imageUrl === value),
+    { message: 'Please choose a customer image.' },
+  ),
+});
+
+const CustomerFormSchema = CustomerSchema;
+
+export type CustomerState = {
+  errors?: {
+    name?: string[];
+    email?: string[];
+    imageUrl?: string[];
+  };
+  message?: string | null;
+};
 
 export type State = {
   errors?: {
@@ -52,7 +73,7 @@ export async function createInvoice(prevState: State, formData: FormData) {
       message: 'Missing Fields. Failed to Create Invoice.',
     };
   }
- 
+
   // Prepare data for insertion into the database
   const { customerId, amount, status } = validatedFields.data;
   const amountInCents = amount * 100;
@@ -115,6 +136,114 @@ export async function deleteInvoice(id: string) {
   await sql`DELETE FROM invoices WHERE id = ${id}`;
   revalidatePath('/dashboard/invoices');
   revalidatePath('/dashboard');
+}
+
+export async function createCustomer(
+  prevState: CustomerState,
+  formData: FormData,
+) {
+  const validatedFields = CustomerFormSchema.safeParse({
+    name: formData.get('name'),
+    email: formData.get('email'),
+    imageUrl: formData.get('imageUrl'),
+  });
+
+  if (!validatedFields.success) {
+    return {
+      errors: validatedFields.error.flatten().fieldErrors,
+      message: 'Please correct the customer details.',
+    };
+  }
+
+  const { name, email, imageUrl } = validatedFields.data;
+
+  try {
+    await sql`
+      INSERT INTO customers (name, email, image_url)
+      VALUES (${name}, ${email}, ${imageUrl})
+    `;
+  } catch (error) {
+    console.error('Database Error:', error);
+    return { message: 'Database Error: Failed to Create Customer.' };
+  }
+
+  revalidatePath('/dashboard/customers');
+  revalidatePath('/dashboard/invoices/create');
+  revalidatePath('/dashboard');
+  redirect('/dashboard/customers');
+}
+
+export async function updateCustomer(
+  id: string,
+  prevState: CustomerState,
+  formData: FormData,
+) {
+  const validatedFields = CustomerFormSchema.safeParse({
+    name: formData.get('name'),
+    email: formData.get('email'),
+    imageUrl: formData.get('imageUrl'),
+  });
+
+  if (!validatedFields.success) {
+    return {
+      errors: validatedFields.error.flatten().fieldErrors,
+      message: 'Please correct the customer details.',
+    };
+  }
+
+  const { name, email, imageUrl } = validatedFields.data;
+
+  try {
+    await sql`
+      UPDATE customers
+      SET name = ${name}, email = ${email}, image_url = ${imageUrl}
+      WHERE id = ${id}
+    `;
+  } catch (error) {
+    console.error('Database Error:', error);
+    return { message: 'Database Error: Failed to Update Customer.' };
+  }
+
+  revalidatePath('/dashboard/customers');
+  revalidatePath('/dashboard/invoices/create');
+  revalidatePath('/dashboard');
+  revalidatePath('/dashboard/invoices');
+  redirect('/dashboard/customers');
+}
+
+export async function deleteCustomer(id: string) {
+  let deletedCustomerId: string | undefined;
+
+  try {
+    const [deletedCustomer] = await sql<{ id: string }[]>`
+      DELETE FROM customers
+      WHERE id = ${id}
+        AND NOT EXISTS (
+          SELECT 1 FROM invoices WHERE invoices.customer_id = customers.id
+        )
+      RETURNING id
+    `;
+    deletedCustomerId = deletedCustomer?.id;
+  } catch (error) {
+    console.error('Database Error:', error);
+    redirect('/dashboard/customers?error=delete-failed');
+  }
+
+  if (!deletedCustomerId) {
+    const [customer] = await sql<{ id: string }[]>`
+      SELECT id FROM customers WHERE id = ${id}
+    `;
+    redirect(
+      customer
+        ? '/dashboard/customers?error=has-invoices'
+        : '/dashboard/customers?error=not-found',
+    );
+  }
+
+  revalidatePath('/dashboard/customers');
+  revalidatePath('/dashboard/invoices/create');
+  revalidatePath('/dashboard');
+  redirect('/dashboard/customers');
 }
 
 export async function authenticate(
