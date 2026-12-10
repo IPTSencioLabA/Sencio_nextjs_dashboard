@@ -1,7 +1,8 @@
-import { fetchFilteredCustomers } from '@/app/lib/data';
+import { fetchCustomersPages, fetchFilteredCustomers } from '@/app/lib/data';
 import CustomersTable from '@/app/ui/customers/table';
 import { Metadata } from 'next';
 import { redirect } from 'next/navigation';
+import Pagination from '@/app/ui/invoices/pagination';
 
 export const metadata: Metadata = {
   title: 'Customers',
@@ -16,7 +17,13 @@ export default async function Page(props: {
 }) {
   const searchParams = await props.searchParams;
   const query = searchParams?.query || '';
-  const customers = await fetchFilteredCustomers(query);
+  const totalPages = await fetchCustomersPages(query);
+  const requestedPage = Number(searchParams?.page) || 1;
+  const currentPage = Math.min(
+    Math.max(requestedPage, 1),
+    Math.max(totalPages, 1),
+  );
+  const customers = await fetchFilteredCustomers(query, currentPage);
   const errorMessages: Record<string, string> = {
     'has-invoices':
       'This customer has invoices and cannot be deleted. Keep the customer record to preserve invoice history.',
@@ -42,6 +49,9 @@ export default async function Page(props: {
         </p>
       )}
       <CustomersTable customers={customers} />
+      <div className="mt-5 flex w-full justify-center">
+        <Pagination totalPages={totalPages} />
+      </div>
     </main>
   );
 }
